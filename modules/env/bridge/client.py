@@ -3,6 +3,7 @@ client.py - Lightweight IPC client sending command envelopes to the Android Syst
 """
 import json
 import os
+import time
 import urllib.error
 import urllib.request
 from typing import Any, Dict, List, Optional
@@ -112,3 +113,61 @@ def send_command(
             except Exception:
                 pass
         return {"ok": False, "fallback": True, "error": str(e), "packet": packet}
+
+
+TERMINAL_EXEC_STATUSES = {"COMPLETED", "FAILED", "REJECTED", "EXPIRED"}
+
+
+def poll_exec_status(
+    request_id: str,
+    gateway_url: Optional[str] = None,
+    gateway_token: Optional[str] = None,
+    poll_interval: float = 0.5,
+    max_wait: float = 150.0,
+) -> Dict[str, Any]:
+    """Poll exec_status for a request_id until it reaches a terminal state or max_wait elapses."""
+    deadline = time.monotonic() + max_wait
+    last_resp: Dict[str, Any] = {"ok": False, "request_id": request_id, "error": "polling timed out"}
+    while time.monotonic() < deadline:
+        resp = send_command(
+            "exec_status",
+            {"request_id": request_id},
+            gateway_url=gateway_url,
+            gateway_token=gateway_token,
+        )
+        last_resp = resp
+        if not resp.get("ok"):
+            return resp
+        status = resp.get("status", "")
+        if status in TERMINAL_EXEC_STATUSES:
+            return resp
+        time.sleep(poll_interval)
+    return last_resp
+
+
+def send_exec_command(
+    payload: Dict[str, Any],
+    gateway_url: Optional[str] = None,
+    gateway_token: Optional[str] = None,
+    poll_interval: float = 0.5,
+    max_wait: float = 150.0,
+) -> Dict[str, Any]:
+    """Submit an exec command asynchronously and poll until user approval/rejection and completion."""
+    submit_resp = send_command(
+        "exec",
+        payload,
+        gateway_url=gateway_url,
+        gateway_token=gateway_token,
+    )
+    if not submit_resp.get("ok"):
+        return submit_resp
+    request_id = submit_resp.get("request_id")
+    if not request_id:
+        return {"ok": False, "error": "missing request_id from gateway", "response": submit_resp}
+    return poll_exec_status(
+        request_id=request_id,
+        gateway_url=gateway_url,
+        gateway_token=gateway_token,
+        poll_interval=poll_interval,
+        max_wait=max_wait,
+    )

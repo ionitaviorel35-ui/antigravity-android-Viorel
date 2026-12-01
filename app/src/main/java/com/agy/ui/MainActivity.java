@@ -249,6 +249,22 @@ public class MainActivity extends Activity
 
         rootLayout.addView(webViewHost.getWebView(), ViewParams.full());
 
+        android.widget.Button pendingApprovalsBtn = new android.widget.Button(this);
+        pendingApprovalsBtn.setText("Approvals");
+        pendingApprovalsBtn.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12);
+        pendingApprovalsBtn.setAllCaps(false);
+        pendingApprovalsBtn.setAlpha(0.85f);
+        FrameLayout.LayoutParams btnParams = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                android.view.Gravity.TOP | android.view.Gravity.END);
+        int margin = Math.round(android.util.TypedValue.applyDimension(
+                android.util.TypedValue.COMPLEX_UNIT_DIP, 8, getResources().getDisplayMetrics()));
+        btnParams.setMargins(margin, margin, margin, margin);
+        pendingApprovalsBtn.setOnClickListener(v ->
+                startActivity(PendingApprovalsActivity.createIntent(this)));
+        rootLayout.addView(pendingApprovalsBtn, btnParams);
+
         splash = new SplashController(this, themeManager, rootLayout);
         splash.setRetryListener(this::retryCore);
         splash.loadInitial();

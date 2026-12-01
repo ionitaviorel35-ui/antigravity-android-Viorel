@@ -69,6 +69,9 @@ public final class GatewayDispatcher {
                 return logsResp;
             case "exec":
                 return execHandler.handle(payload);
+            case "exec_status":
+                return NativeExecApprovalManager.getInstance()
+                        .toStatusJson(payload.optString("request_id", ""));
             case "root_status":
                 JSONObject rootResp = new JSONObject();
                 try {

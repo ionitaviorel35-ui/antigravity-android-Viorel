@@ -117,6 +117,18 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name="com.agy.ui.ExecApprovalActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop" />
+
+        <activity
+            android:name="com.agy.ui.PendingApprovalsActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop" />
+
         <receiver
             android:name="com.agy.runtime.TorchReceiver"
             android:exported="false">

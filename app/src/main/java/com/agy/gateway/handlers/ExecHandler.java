@@ -33,10 +33,13 @@ public final class ExecHandler {
     private final LogRingBuffer logBuffer;
     private final Semaphore execSlots = new Semaphore(MAX_CONCURRENT_EXECS);
 
+    private static volatile ExecHandler activeInstance;
+
     public ExecHandler(Context context, CommandHistory history, LogRingBuffer logBuffer) {
         this.context = context.getApplicationContext();
         this.history = history;
         this.logBuffer = logBuffer;
+        activeInstance = this;
     }
 
     public JSONObject handle(JSONObject payload) {
@@ -46,12 +49,49 @@ public final class ExecHandler {
         boolean useRish = payload.optBoolean("rish", false);
         String cwdPath = payload.optString("cwd", context.getFilesDir().getAbsolutePath());
 
-        String cmdId = "cmd_" + System.currentTimeMillis() + "_" + UUID.randomUUID().toString().substring(0, 4);
-        long startTime = System.currentTimeMillis();
-
         if (cmd.isEmpty()) {
             return errorResponse("empty command");
         }
+
+        NativeExecApprovalManager.ExecRequest req =
+                NativeExecApprovalManager.getInstance().registerRequest(cmd, cwdPath, useRish, source, timeoutMs);
+
+        com.agy.ui.ExecApprovalNotifier.notifyPending(context, req);
+
+        JSONObject resp = new JSONObject();
+        try {
+            resp.put("ok", true);
+            resp.put("request_id", req.requestId);
+            resp.put("status", req.getStatus().name());
+        } catch (Exception ignored) {
+        }
+        return resp;
+    }
+
+    /**
+     * Executes a request ONLY after explicit user approval from the native Android UI.
+     */
+    public static boolean executeApprovedRequest(Context context, String requestId) {
+        ExecHandler handler = activeInstance;
+        if (handler == null && context != null) {
+            handler = new ExecHandler(context.getApplicationContext(), null, null);
+        }
+        final ExecHandler target = handler;
+        if (target == null) {
+            return false;
+        }
+        return NativeExecApprovalManager.getInstance().approveAndExecute(requestId, target::executeApproved);
+    }
+
+    private void executeApproved(NativeExecApprovalManager.ExecRequest req) {
+        String cmd = req.cmd;
+        String source = req.source;
+        long timeoutMs = req.timeoutMs;
+        boolean useRish = req.useRish;
+        String cwdPath = req.cwd;
+
+        String cmdId = "cmd_" + System.currentTimeMillis() + "_" + UUID.randomUUID().toString().substring(0, 4);
+        long startTime = System.currentTimeMillis();
 
         boolean acquired = false;
         try {
@@ -60,7 +100,8 @@ public final class ExecHandler {
             Thread.currentThread().interrupt();
         }
         if (!acquired) {
-            return errorResponse("exec concurrency limit reached");
+            req.markFailed(-1, "", "exec concurrency limit reached", 0L, "exec concurrency limit reached");
+            return;
         }
 
         if (BuildConfig.DEBUG) {
@@ -168,11 +209,11 @@ public final class ExecHandler {
             }
         }
 
-        JSONObject resp = record.toJson();
-        try {
-            resp.put("ok", "SUCCESS".equals(status));
-        } catch (Exception ignored) {}
-        return resp;
+        if ("SUCCESS".equals(status)) {
+            req.markCompleted(exitCode, stdoutStr, stderrStr, durationMs);
+        } else {
+            req.markFailed(exitCode, stdoutStr, stderrStr, durationMs, status);
+        }
     }
 
     private static JSONObject errorResponse(String message) {
